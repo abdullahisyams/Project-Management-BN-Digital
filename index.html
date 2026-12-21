@@ -61,7 +61,17 @@ header{background:var(--hd);color:var(--hdt)}nav button{color:var(--hdt);opacity
 <span class="sp"></span><span id="userbadge" class="mu"></span><button data-a="logout">Keluar</button><button class="pri" data-a="newt">+ Item</button><button data-a="gen">Generator</button><button data-a="exp">Export</button><button data-a="imp">Import</button><button data-a="theme" title="Mode gelap/terang">◐</button></header>
 <div id="syncstatus">Connecting to workspace…</div>
 <div class="fb" id="fb"></div><div class="fb" id="qa" style="padding-top:0"><input id="qt" placeholder="Tugas cepat: ketik judul, pilih orang, Enter" style="flex:1;min-width:200px"><span id="qpb"></span><input type="date" id="qd"><select id="qc" class="tg" style="width:auto;padding:6px"></select><button class="pri" id="qb">Tambah</button><span class="mu" id="qw"></span></div><main id="main"></main><dialog id="dlg"></dialog><input type="file" id="fi" accept=".json" hidden><input type="file" id="fc" accept=".csv,.txt" hidden>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const SUPABASE_URL = "https://irfsdfwrydwffwhchmjk.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_z96MFA_CJqgRftevi-nJdw_R5W9twIr";
+if (!window.supabase?.createClient) {
+  document.querySelector("#authmsg").textContent = "Supabase client failed to load. Check your internet connection and refresh.";
+  throw new Error("Supabase JS client did not load");
+}
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+let currentUser = null, currentRole = null, workspaceChannel = null, lastUpdatedAt = null, authBusy = false;
+
 const $=s=>document.querySelector(s),D=$('#dlg');
 const ST=['Idea','Brief','Produksi','Review','Approval','Revisi','Siap','Posted'];
 const SC={Idea:'#9ca3af',Brief:'#a78bfa',Produksi:'#f59e0b',Review:'#fb923c',Approval:'#3b82f6',Revisi:'#ef4444',Siap:'#22c55e',Posted:'#15803d'};
@@ -188,8 +198,33 @@ async function loadWorkspace(){
  render();
 }
 try{const th=localStorage.getItem('bntheme');if(th)document.documentElement.dataset.theme=th}catch{}
-$('#authform').addEventListener('submit',async e=>{e.preventDefault();if(authBusy)return;authBusy=true;$('#authmsg').textContent='Signing in…';$('#authsubmit').disabled=true;const email=$('#authemail').value.trim(),password=$('#authpassword').value;const {error}=await supabaseClient.auth.signInWithPassword({email,password});authBusy=false;$('#authsubmit').disabled=false;if(error){$('#authmsg').textContent=error.message;return}await loadWorkspace()});
-$('#signupbtn').addEventListener('click',async()=>{if(authBusy)return;const email=$('#authemail').value.trim(),password=$('#authpassword').value;if(!email||password.length<6){$('#authmsg').textContent='Enter an email and a password with at least 6 characters.';return}authBusy=true;$('#authmsg').textContent='Creating account…';const {data,error}=await supabaseClient.auth.signUp({email,password});authBusy=false;if(error){$('#authmsg').textContent=error.message;return}$('#authmsg').textContent=data.session?'Account created. Checking workspace access…':'Account created. Check your email to confirm, then sign in. An admin must add your account to the workspace.';if(data.session)await loadWorkspace()});
+$('#authform').addEventListener('submit',async e=>{
+ e.preventDefault();if(authBusy)return;
+ authBusy=true;$('#authmsg').textContent='Signing in…';$('#authsubmit').disabled=true;
+ try {
+  const email=$('#authemail').value.trim(),password=$('#authpassword').value;
+  const {error}=await supabaseClient.auth.signInWithPassword({email,password});
+  if(error)throw error;
+  await loadWorkspace();
+ } catch(error) { $('#authmsg').textContent=error.message||'Could not sign in. Please try again.'; }
+ finally {authBusy=false;$('#authsubmit').disabled=false;}
+});
+$('#signupbtn').addEventListener('click',async()=>{
+ if(authBusy)return;
+ const email=$('#authemail').value.trim(),password=$('#authpassword').value;
+ if(!email||password.length<6){$('#authmsg').textContent='Enter an email and a password with at least 6 characters.';return}
+ authBusy=true;$('#authmsg').textContent='Creating account…';$('#signupbtn').disabled=true;
+ try {
+  const {data,error}=await supabaseClient.auth.signUp({email,password});
+  if(error)throw error;
+  $('#authmsg').textContent=data.session
+   ?'Account created. Checking workspace access…'
+   :'Account created. Check your email to confirm, then sign in. An admin must add your account to the workspace.';
+  if(data.session)await loadWorkspace();
+ } catch(error) {
+  $('#authmsg').textContent=error.message||'Could not create account. Please try again.';
+ } finally {authBusy=false;$('#signupbtn').disabled=false;}
+});
 supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){currentUser=null;currentRole=null;S=null;if(workspaceChannel){supabaseClient.removeChannel(workspaceChannel);workspaceChannel=null}showAuth()}else if(session&&event==='SIGNED_IN'){setTimeout(()=>loadWorkspace(),0)}});
 
 const fl=()=>S.tasks.filter(t=>(!F.proj||t.proj==F.proj)&&(!F.ch||t.ch==F.ch)&&(!F.pic||t.pic==F.pic));
