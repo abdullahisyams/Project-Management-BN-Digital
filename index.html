@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Billionaire Network Creative</title>
+<title>BN Digital Project Management</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
 :root{--bg:#f4f4f1;--sf:#fff;--tx:#1b1b19;--mu:#77756e;--bd:#e3e1db;--ac:#1d4ed8;color-scheme:light}
@@ -48,12 +48,18 @@ dialog{border:1px solid var(--bd);border-radius:14px;background:var(--sf);color:
 :root[data-theme=dark]{--bg:#202f3e;--sf:#2a3b4d;--tx:#fff6d0;--mu:#b5bcc4;--bd:#3d4f62;--ac:#ffe16b;--on:#202f3e;--hd:#2a3b4d;--hdt:#fff6d0}
 body,button,select,input,textarea{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 header{background:var(--hd);color:var(--hdt)}nav button{color:var(--hdt);opacity:.8}nav button.on{opacity:1}button.pri{color:var(--on)}
+
+#authscreen{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px}
+#authscreen[hidden]{display:none}.authbox{width:min(420px,100%);background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:24px;display:grid;gap:12px;box-shadow:0 12px 40px #0002}.authbox h1{font-size:20px;margin:0}.authbox p{color:var(--mu);margin:0}.authbox label{display:grid;gap:5px;font-size:12px;color:var(--mu)}.authbox input{padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx)}#authmsg{min-height:18px;color:var(--mu);font-size:12px}
+#syncstatus{font-size:11px;color:var(--mu);padding:0 16px 8px}
 </style>
 </head>
 <body>
-<header><b class="lg">Billionaire Network Creative</b>
+<div id="authscreen"><form class="authbox" id="authform"><h1>BN Digital Project Management</h1><p>Sign in to access the shared team workspace.</p><label>Email<input type="email" id="authemail" autocomplete="username" required></label><label>Password<input type="password" id="authpassword" autocomplete="current-password" minlength="6" required></label><button class="pri" type="submit" id="authsubmit">Sign in</button><button type="button" id="signupbtn">Create account</button><div id="authmsg"></div></form></div>
+<header><b class="lg">BN Digital Project Management</b>
 <nav id="nav"><button data-v="today">Hari Ini</button><button data-v="cal">Kalender</button><button data-v="board">Board</button><button data-v="tbl">Tabel</button><button data-v="team">Tim</button><button data-v="proj">Proyek</button><button data-v="kpi">KPI</button></nav>
-<span class="sp"></span><button class="pri" data-a="newt">+ Item</button><button data-a="gen">Generator</button><button data-a="exp">Export</button><button data-a="imp">Import</button><button data-a="theme" title="Mode gelap/terang">◐</button></header>
+<span class="sp"></span><span id="userbadge" class="mu"></span><button data-a="logout">Keluar</button><button class="pri" data-a="newt">+ Item</button><button data-a="gen">Generator</button><button data-a="exp">Export</button><button data-a="imp">Import</button><button data-a="theme" title="Mode gelap/terang">◐</button></header>
+<div id="syncstatus">Connecting to workspace…</div>
 <div class="fb" id="fb"></div><div class="fb" id="qa" style="padding-top:0"><input id="qt" placeholder="Tugas cepat: ketik judul, pilih orang, Enter" style="flex:1;min-width:200px"><span id="qpb"></span><input type="date" id="qd"><select id="qc" class="tg" style="width:auto;padding:6px"></select><button class="pri" id="qb">Tambah</button><span class="mu" id="qw"></span></div><main id="main"></main><dialog id="dlg"></dialog><input type="file" id="fi" accept=".json" hidden><input type="file" id="fc" accept=".csv,.txt" hidden>
 <script>
 const $=s=>document.querySelector(s),D=$('#dlg');
@@ -139,11 +145,53 @@ function kact(a,f,b){
   IMP.rows.slice(1).forEach(r=>{const d=new Date(r[cd]);if(isNaN(d))return;const w=mon(iso(d)),o=agg[w]=agg[w]||{v:0,i:0,k:0};o.v+=n(r,cv);o.i+=n(r,ci);o.k+=n(r,ck)});const ws=Object.keys(agg);
   if(!ws.length)return open('<div class="bd"><p>Tidak ada tanggal yang terbaca. Coba format 2026-12-14.</p><div class="bt"><button data-a="no">Tutup</button></div></div>');
   S.kpi.rows=S.kpi.rows.filter(r=>!(r.ch==IMP.ch&&ws.includes(r.wk)));ws.forEach(w=>S.kpi.rows.push(Object.assign({id:uid(),ch:IMP.ch,wk:w,d:false},agg[w])));D.close();save();render()}}
-function save(){try{localStorage.setItem('bnpanel1',JSON.stringify(S))}catch{}}
-try{S=JSON.parse(localStorage.getItem('bnpanel1'))}catch{}
-if(!S||!Array.isArray(S.tasks)){S=seed();save()}
-if(!S.kpi){S.kpi={t:{WA:7,IG:5,YT:2,Web:2},dt:true,rows:dummy()};S.capW=6;S.capD=3;save()}
+function save(){
+ if(!S||!currentUser)return;
+ if(currentRole==='viewer'){setStatus('Akun viewer tidak memiliki izin untuk mengubah data.');return}
+ const snapshot=JSON.parse(JSON.stringify(S));
+ supabaseClient.from('workspace_state').update({data:snapshot,updated_at:new Date().toISOString()}).eq('id',1).select('updated_at').single().then(({data,error})=>{
+  if(error){console.error('Workspace save failed:',error);setStatus('Gagal menyimpan: '+error.message);return}
+  lastUpdatedAt=data.updated_at;setStatus('Tersimpan dan tersinkron');
+ });
+}
+function setStatus(msg){const el=$('#syncstatus');if(el)el.textContent=msg}
+function showAuth(msg=''){$('#authscreen').hidden=false;$('#authmsg').textContent=msg;$('#authsubmit').disabled=false;$('#signupbtn').disabled=false;$('#userbadge').textContent='';}
+function hideAuth(){$('#authscreen').hidden=true}
+function showAccessDenied(msg){showAuth(msg+' Hubungi admin BN untuk diberikan akses workspace.');$('#authsubmit').textContent='Sign in';}
+async function loadWorkspace(){
+ const {data:{user},error:userError}=await supabaseClient.auth.getUser();
+ if(userError||!user){showAuth();return}
+ currentUser=user;
+ const {data:member,error:memberError}=await supabaseClient.from('workspace_members').select('role').eq('user_id',user.id).maybeSingle();
+ if(memberError){showAccessDenied('Tidak dapat memeriksa akses: '+memberError.message);return}
+ if(!member){showAccessDenied('Akun ini belum terdaftar sebagai anggota.');return}
+ currentRole=member.role;
+ const {data:record,error}=await supabaseClient.from('workspace_state').select('data,updated_at').eq('id',1).maybeSingle();
+ if(error){showAccessDenied('Tidak dapat memuat workspace: '+error.message);return}
+ if(record){S=record.data;lastUpdatedAt=record.updated_at}
+ else {
+  try{const legacy=JSON.parse(localStorage.getItem('bnpanel1'));S=legacy&&Array.isArray(legacy.tasks)?legacy:null}catch{S=null}
+  if(!S)S=seed();
+  if(!S.kpi)S.kpi={t:{WA:7,IG:5,YT:2,Web:2},dt:true,rows:dummy()};
+  S.capW=S.capW||6;S.capD=S.capD||3;
+  const {data:created,error:createError}=await supabaseClient.from('workspace_state').insert({id:1,data:S}).select('updated_at').single();
+  if(createError){setStatus('Gagal membuat workspace: '+createError.message);return}
+  lastUpdatedAt=created.updated_at;
+ }
+ if(!S||!Array.isArray(S.tasks)){setStatus('Data workspace tidak valid.');return}
+ if(!S.kpi)S.kpi={t:{WA:7,IG:5,YT:2,Web:2},dt:true,rows:dummy()};
+ hideAuth();$('#userbadge').textContent=user.email+' · '+currentRole;setStatus('Terhubung · '+user.email+' · '+currentRole);
+ if(workspaceChannel)await supabaseClient.removeChannel(workspaceChannel);
+ workspaceChannel=supabaseClient.channel('bn-workspace-live').on('postgres_changes',{event:'UPDATE',schema:'public',table:'workspace_state',filter:'id=eq.1'},payload=>{
+  if(payload.new&&payload.new.updated_at!==lastUpdatedAt){S=payload.new.data;lastUpdatedAt=payload.new.updated_at;render();setStatus('Ada perubahan baru · tersinkron otomatis')}
+ }).subscribe();
+ render();
+}
 try{const th=localStorage.getItem('bntheme');if(th)document.documentElement.dataset.theme=th}catch{}
+$('#authform').addEventListener('submit',async e=>{e.preventDefault();if(authBusy)return;authBusy=true;$('#authmsg').textContent='Signing in…';$('#authsubmit').disabled=true;const email=$('#authemail').value.trim(),password=$('#authpassword').value;const {error}=await supabaseClient.auth.signInWithPassword({email,password});authBusy=false;$('#authsubmit').disabled=false;if(error){$('#authmsg').textContent=error.message;return}await loadWorkspace()});
+$('#signupbtn').addEventListener('click',async()=>{if(authBusy)return;const email=$('#authemail').value.trim(),password=$('#authpassword').value;if(!email||password.length<6){$('#authmsg').textContent='Enter an email and a password with at least 6 characters.';return}authBusy=true;$('#authmsg').textContent='Creating account…';const {data,error}=await supabaseClient.auth.signUp({email,password});authBusy=false;if(error){$('#authmsg').textContent=error.message;return}$('#authmsg').textContent=data.session?'Account created. Checking workspace access…':'Account created. Check your email to confirm, then sign in. An admin must add your account to the workspace.';if(data.session)await loadWorkspace()});
+supabaseClient.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'){currentUser=null;currentRole=null;S=null;if(workspaceChannel){supabaseClient.removeChannel(workspaceChannel);workspaceChannel=null}showAuth()}else if(session&&event==='SIGNED_IN'){setTimeout(()=>loadWorkspace(),0)}});
+
 const fl=()=>S.tasks.filter(t=>(!F.proj||t.proj==F.proj)&&(!F.ch||t.ch==F.ch)&&(!F.pic||t.pic==F.pic));
 const chip=t=>{const c=CH[t.ch]||CH.Internal;return`<div class="chip s-${t.st}" draggable="true" data-id="${t.id}" style="--c:${P(t.proj).color}"><i class="dot" style="background:${SC[t.st]}"></i><span>${esc(t.title)}</span><b style="background:${c[0]}">${c[1]}</b></div>`};
 const row=t=>{const c=CH[t.ch]||CH.Internal,d=dl(t);return`<div class="row" data-id="${t.id}"><i class="pd" style="background:${P(t.proj).color}"></i><span class="rt">${esc(t.title)}${t.fu?' <em>follow-up</em>':''}</span><b class="tag" style="background:${c[0]}">${c[1]}</b><span class="mu">${esc(t.pic||'tanpa PIC')}</span><span class="mu">${d?fd(d):'tanpa tgl'}</span><span class="pill" style="--c:${SC[t.st]}">${t.st}${t.apv&&t.st=='Approval'?': '+esc(t.apv):''}</span></div>`};
@@ -167,6 +215,7 @@ function vTeamOld(){
  return'<div class="gr">'+S.team.map(c).join('')+c('')+'</div>'}
 function vProj(){return'<div class="gr">'+S.projects.map(p=>{const a=S.tasks.filter(t=>t.proj==p.id),dn=a.filter(t=>t.st=='Posted').length,lt=a.filter(t=>t.st!='Posted'&&dl(t)&&dl(t)<TD).length,fu=a.filter(t=>t.fu&&t.st!='Posted').length;return`<section class="card"><div class="ph"><input type="color" value="${p.color}" data-pc="${p.id}"><input class="pn" value="${esc(p.name)}" data-pn="${p.id}"><button data-a="pdel" data-id2="${p.id}" title="Hapus proyek">×</button></div><div class="bar"><i style="width:${a.length?dn/a.length*100:0}%;background:${p.color}"></i></div><p class="mu">${dn} dari ${a.length} terposting, ${lt} telat, ${fu} follow-up</p><button data-a="pgo" data-id2="${p.id}">Lihat item</button> <button data-a="addp" data-id2="${p.id}">+ Item</button></section>`}).join('')+'<button class="card" data-a="padd">+ Proyek baru</button></div>'}
 function render(){
+ const canEdit=currentRole!=='viewer';document.querySelectorAll('[data-a="newt"], [data-a="gen"], [data-a="imp"], #qb, #qt').forEach(el=>{el.hidden=!canEdit});
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==view));
  $('#fb').innerHTML='<span class="mu">Platform</span>'+['',...Object.keys(CH)].map(k=>`<button data-ch="${k}" class="${F.ch==k?'on':''}">${k||'Semua'}</button>`).join('')+`<select data-f="proj"><option value="">Semua proyek</option>${S.projects.map(p=>`<option value="${p.id}"${F.proj==p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select><select data-f="pic"><option value="">Semua PIC</option>${S.team.map(n=>`<option${F.pic==n?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
  qfill();$('#main').innerHTML=({today:vToday,cal:vCal,board:vBoard,tbl:vTbl,team:vTeam,proj:vProj,kpi:vKpi})[view]()}
@@ -202,7 +251,8 @@ document.addEventListener('click',e=>{
  const c=e.target.closest('[data-ch]');if(c){F.ch=c.dataset.ch;return render()}
  const q=e.target.closest('[data-qp]');if(q){QP=q.dataset.qp;return render()}
  const a=e.target.closest('[data-a]');
- if(a){const k=a.dataset.a,i=a.dataset.id2;
+ if(a){const k=a.dataset.a,i=a.dataset.id2;if(currentRole==='viewer'&&!['logout','exp','theme','pgo'].includes(k)){setStatus('Akun viewer hanya dapat melihat dan export data.');return}
+  if(k=='logout'){supabaseClient.auth.signOut();return}
   if(k=='prev'||k=='next'){cur.setMonth(cur.getMonth()+(k=='next'?1:-1))}
   else if(k=='now'){cur=new Date();cur.setDate(1)}
   else if(k=='add')return edit(null,{post:a.dataset.d});
@@ -222,8 +272,8 @@ document.addEventListener('click',e=>{
   else if(k=='exp'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));l.download='bn-panel-'+TD+'.json';l.click();return}
   else if(k=='imp')return $('#fi').click();
   return render()}
- const r=e.target.closest('[data-id]');if(r&&$('#main').contains(r))edit(r.dataset.id)});
-document.addEventListener('change',e=>{const t=e.target;
+ const r=e.target.closest('[data-id]');if(r&&$('#main').contains(r)){if(currentRole==='viewer'){setStatus('Akun viewer hanya dapat melihat data.');return}edit(r.dataset.id)}});
+document.addEventListener('change',e=>{const t=e.target;if(currentRole==='viewer'){setStatus('Akun viewer tidak dapat mengubah data.');render();return}
  if(t.dataset.tg!==undefined){S.kpi.t[t.dataset.tg]=+t.value||0;S.kpi.dt=false;save();render()}
  else if(t.dataset.cw!==undefined){S.capW=+t.value||6;save();render()}
  else if(t.dataset.cd!==undefined){S.capD=+t.value||3;save();render()}
@@ -239,7 +289,7 @@ document.addEventListener('dragover',e=>{if(e.target.closest('[data-day],[data-s
 document.addEventListener('drop',e=>{const z=e.target.closest('[data-day],[data-st]');if(!z||!drag)return;e.preventDefault();const t=S.tasks.find(x=>x.id==drag);drag=null;if(!t)return;
  if(z.dataset.st)setSt(t,z.dataset.st);else if(z.dataset.day){t.post=z.dataset.day;if(t.st=='Idea')setSt(t,'Brief')}else{t.post='';t.due=''}save();render()});
 $('#qt').addEventListener('keydown',e=>{if(e.key=='Enter')qadd()});$('#qb').onclick=()=>qadd();
-render();
+loadWorkspace();
 </script>
 </body>
 </html>
